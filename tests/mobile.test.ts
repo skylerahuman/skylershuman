@@ -10,9 +10,9 @@ test("L16: a narrow viewport centers the timing above the comparison without ove
   await page.clock.runFor(16);
   const main = page.getByRole("main");
   const time = main.getByText("6 ms", { exact: true });
-  const share = main.getByRole("link", { name: "99%" });
+  const share = main.getByRole("link", { name: "97%" });
   await expect(main).toHaveText(
-    "This site loaded in 6 ms. That’s 166× faster than at least 99% of mobile sites.",
+    "This site loaded in 6 ms. That’s 297× faster than the median site, and faster than at least 97% of mobile sites.",
     { useInnerText: true },
   );
   const first = await time.boundingBox();
@@ -24,9 +24,9 @@ test("L16: a narrow viewport centers the timing above the comparison without ove
   expect(await main.evaluate((line): boolean => line.scrollWidth === line.clientWidth)).toBe(true);
 });
 
-for (const [width, mobileSignal, percentage, client, audience] of [
-  [600, false, "99%", "mobile", "mobile sites."],
-  [601, true, "97%", "desktop", "sites."],
+for (const [width, mobileSignal, multiplier, percentage, client, audience] of [
+  [600, false, "22×", "97%", "mobile", "mobile sites."],
+  [601, true, "16×", "95%", "desktop", "sites."],
 ] as const) {
   test(`L7 and L17: ${width}px uses the ${client} benchmark regardless of device signal`, async ({
     page,
@@ -39,12 +39,12 @@ for (const [width, mobileSignal, percentage, client, audience] of [
     await readLanding(page, 80);
     await page.clock.runFor(16);
     await expect(page.getByRole("main")).toHaveText(
-      `This site loaded in 80 ms. That’s 12× faster than at least ${percentage} of ${audience}`,
+      `This site loaded in 80 ms. That’s ${multiplier} faster than the median site, and faster than at least ${percentage} of ${audience}`,
       { useInnerText: true },
     );
     await expect(page.getByRole("link", { name: percentage })).toHaveAttribute(
       "title",
-      `HTTP Archive · October 2026 · ${client}`,
+      `HTTP Archive · Chrome UX Report · October 2026 · ${client}`,
     );
   });
 }

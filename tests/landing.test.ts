@@ -1,9 +1,10 @@
 import { expect, test } from "@playwright/test";
 import { readLanding, sample } from "./landing-fixture";
 
-const archive = "https://httparchive.org/reports/loading-speed?start=2026_10_01#ol";
+const archive = "https://httparchive.org/reports/chrome-ux-report?start=2026_10_01#cruxOl";
+const label = "HTTP Archive · Chrome UX Report · October 2026";
 
-test("L1, L7, L11: a wide viewport shows one readable desktop comparison line", async ({
+test("L1, L7, L11: a wide viewport shows one readable comparison line below the time", async ({
   page,
 }): Promise<void> => {
   await page.setViewportSize({ width: 601, height: 620 });
@@ -12,15 +13,21 @@ test("L1, L7, L11: a wide viewport shows one readable desktop comparison line", 
   await page.clock.runFor(16);
   const main = page.getByRole("main");
   await expect(main).toHaveText(
-    "This site loaded in 500 ms. That’s faster than at least 97% of sites.",
+    "This site loaded in 500 ms. That’s 2× faster than the median site, and faster than at least 78% of sites.",
     { useInnerText: true },
   );
-  const source = main.getByRole("link", { name: "97%" });
+  const source = main.getByRole("link", { name: "78%" });
   await expect(source).toHaveAttribute("href", archive);
-  await expect(source).toHaveAttribute("title", "HTTP Archive · October 2026 · desktop");
+  await expect(source).toHaveAttribute("title", `${label} · desktop`);
   await expect(main).toHaveCSS("font-size", "12.02px");
-  expect((await main.getByText("500 ms", { exact: true }).boundingBox())?.y).toBe(
-    (await source.boundingBox())?.y,
+  const time = main.getByText("500 ms", { exact: true });
+  expect(
+    await main
+      .locator("#comparison")
+      .evaluate((line): number => line.getBoundingClientRect().height),
+  ).toBeLessThan(25);
+  expect((await source.boundingBox())?.y ?? 0).toBeGreaterThan(
+    (await time.boundingBox())?.y ?? Infinity,
   );
   expect(await main.evaluate((line): boolean => line.scrollWidth === line.clientWidth)).toBe(true);
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(51, 65, 85)");
@@ -39,13 +46,13 @@ test("L11, L13, L15, L18: heavier lines sit close to the time and bold multiplie
   await page.clock.runFor(16);
   const main = page.getByRole("main");
   await expect(main).toHaveText(
-    "This site loaded in 80 ms. That’s 12× faster than at least 97% of sites.",
+    "This site loaded in 80 ms. That’s 16× faster than the median site, and faster than at least 95% of sites.",
     { useInnerText: true },
   );
   await expect(main).toHaveCSS("font-size", "16px");
   const time = main.getByText("80 ms", { exact: true });
-  const share = main.getByRole("link", { name: "97%" });
-  const multiplier = main.locator("strong").filter({ hasText: /^12×$/ });
+  const share = main.getByRole("link", { name: "95%" });
+  const multiplier = main.locator("strong").filter({ hasText: /^16×$/ });
   await expect(multiplier).toHaveCSS("font-weight", "700");
   for (const item of [time, multiplier]) {
     await expect(item).toHaveCSS("text-decoration-line", "none");
@@ -61,7 +68,16 @@ test("L11, L13, L15, L18: heavier lines sit close to the time and bold multiplie
   expect(
     await share.evaluate((link): string => getComputedStyle(link, "::after").borderBottomStyle),
   ).toBe("none");
-  expect((await time.boundingBox())?.y).toBe((await share.boundingBox())?.y);
+  const timeBox = await time.boundingBox();
+  const shareBox = await share.boundingBox();
+  const gap = (shareBox?.y ?? 0) - (timeBox?.y ?? 0) - (timeBox?.height ?? 0);
+  expect(gap).toBeGreaterThan(0);
+  expect(gap).toBeLessThan(16);
+  expect(
+    await main
+      .locator("#comparison")
+      .evaluate((line): number => line.getBoundingClientRect().height),
+  ).toBeLessThan(34);
   expect(await main.evaluate((line): boolean => line.scrollWidth === line.clientWidth)).toBe(true);
 });
 
@@ -71,9 +87,9 @@ test("L14: the time mark and the comparison stay still as the digit count shrink
   await readLanding(page, 80);
   const digits = page.getByTestId("milliseconds");
   const time = page.getByText(/^\d+ ms$/);
-  const share = page.getByRole("link", { name: "97%" });
+  const share = page.getByRole("link", { name: "95%" });
   await page.clock.runFor(1);
-  await expect(digits).toHaveText("4650");
+  await expect(digits).toHaveText("1358");
   const initialTime = await time.boundingBox();
   const initialShare = await share.boundingBox();
   expect(initialTime).not.toBeNull();
@@ -92,17 +108,14 @@ test("L15 and L19: the multiplier is centered over a two-digit line that can gro
   context,
 }): Promise<void> => {
   const positions: number[] = [];
-  for (const [bucket, multiplier] of [
-    [1, "9×"],
-    [2, "19×"],
-    [11, "109×"],
+  for (const [median, multiplier] of [
+    [1000, "9×"],
+    [2000, "19×"],
+    [11000, "109×"],
   ] as const) {
     const page = await context.newPage();
-    const counts = Array<number>(bucket + 1).fill(0);
-    counts[0] = 2;
-    counts[bucket] = 8;
     await page.emulateMedia({ reducedMotion: "reduce" });
-    await readLanding(page, 100, { ...sample, desktop: { ...sample.desktop, counts } });
+    await readLanding(page, 100, { ...sample, desktop: { ...sample.desktop, median } });
     await page.clock.runFor(16);
     const value = page.getByText(multiplier, { exact: true });
     await expect(value).toBeVisible();
@@ -126,41 +139,24 @@ test("L15 and L19: the multiplier is centered over a two-digit line that can gro
   expect(three).toBeGreaterThan(two);
 });
 
-for (const [reading, phrase] of [
-  [499.6, "2× faster"],
-  [500, "faster"],
-] as const) {
-  test(`L12: ${reading} ms supports only the multiplier proven by the same buckets`, async ({
-    page,
-  }): Promise<void> => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await readLanding(page, reading, sample);
-    await page.clock.runFor(16);
-    await expect(page.getByRole("main")).toHaveText(
-      `This site loaded in 500 ms. That’s ${phrase} than at least 80% of sites.`,
-      { useInnerText: true },
-    );
-  });
-}
-
 test("L10: equal countdown intervals drop faster early and still settle at 120 ms", async ({
   page,
 }): Promise<void> => {
-  await readLanding(page, 1234);
+  await readLanding(page, 300);
   const digits = page.getByTestId("milliseconds");
   await page.clock.runFor(1);
-  await expect(digits).toHaveText("4650");
+  await expect(digits).toHaveText("1358");
   await page.clock.runFor(32);
   const early = Number(await digits.textContent());
   await page.clock.runFor(32);
   const middle = Number(await digits.textContent());
   await page.clock.runFor(32);
   const late = Number(await digits.textContent());
-  expect(4650 - early).toBeGreaterThan(2 * (middle - late));
+  expect(1358 - early).toBeGreaterThan(2 * (middle - late));
   expect(middle).toBeGreaterThan(late);
-  expect(late).toBeGreaterThan(1234);
+  expect(late).toBeGreaterThan(300);
   await page.clock.runFor(23);
-  await expect(digits).toHaveText("1234");
+  await expect(digits).toHaveText("300");
 });
 
 test("L6: the displayed time rounds the start of the load event, not its end", async ({
@@ -172,30 +168,11 @@ test("L6: the displayed time rounds the start of the load event, not its end", a
   await expect(page.getByText("This site loaded in 123 ms.")).toBeVisible();
 });
 
-for (const [reading, percentage] of [
-  [999.6, 80],
-  [1000, 50],
-] as const) {
-  test(`L8: ${reading} ms counts only buckets strictly slower than the unrounded reading`, async ({
-    page,
-  }): Promise<void> => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await readLanding(page, reading, sample);
-    await page.clock.runFor(16);
-    await expect(page.getByText("This site loaded in 1000 ms.")).toBeVisible();
-    await expect(page.getByRole("main")).toHaveText(
-      `This site loaded in 1000 ms. That’s faster than at least ${percentage}% of sites.`,
-      { useInnerText: true },
-    );
-    await expect(page.getByRole("link")).toHaveAttribute("href", sample.url);
-  });
-}
-
 for (const [device, median] of [
-  ["desktop", 4650],
-  ["mobile", 7770],
+  ["desktop", 1358],
+  ["mobile", 1783],
 ] as const) {
-  test(`L9: the ${device} countdown starts at the published median and settles by 120 ms`, async ({
+  test(`L9 and B5: the ${device} countdown starts at the CrUX median and settles by 120 ms`, async ({
     page,
   }): Promise<void> => {
     if (device === "mobile") {
@@ -215,19 +192,19 @@ for (const [device, median] of [
   });
 }
 
-test("L9: reduced motion skips the countdown", async ({ page }): Promise<void> => {
+test("L9 and B5: reduced motion skips the countdown", async ({ page }): Promise<void> => {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await readLanding(page, 123.4);
   await page.clock.runFor(1);
   await expect(page.getByTestId("milliseconds")).toHaveText("123");
 });
 
-test("L9: a reading above the desktop median skips the countdown", async ({
+test("L9 and B5: a reading above the desktop median skips the countdown", async ({
   page,
 }): Promise<void> => {
-  await readLanding(page, 4700);
+  await readLanding(page, 1400);
   await page.clock.runFor(1);
-  await expect(page.getByTestId("milliseconds")).toHaveText("4700");
+  await expect(page.getByTestId("milliseconds")).toHaveText("1400");
 });
 
 test("L5: missing timing displays a fallback without a comparison", async ({

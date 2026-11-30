@@ -2,7 +2,7 @@ type Client = "desktop" | "mobile";
 
 type Histogram = {
   median: number;
-  counts: number[];
+  bins: [milliseconds: number, origins: number][];
 };
 
 type Benchmark = Partial<Record<Client, Histogram>> & {
@@ -35,13 +35,10 @@ function parseBenchmark(): Benchmark | null {
 function compare(milliseconds: number, histogram: Histogram): Comparison | undefined {
   let total = 0;
   let slower = 0;
-  let lowerBound: number | undefined;
-  for (const [second, count] of histogram.counts.entries()) {
-    total += count;
-    const boundary = second * 1000;
-    if (count > 0 && boundary > milliseconds) {
-      lowerBound ??= boundary;
-      slower += count;
+  for (const [bound, origins] of histogram.bins) {
+    total += origins;
+    if (origins > 0 && bound > milliseconds) {
+      slower += origins;
     }
   }
   if (total === 0) {
@@ -49,7 +46,7 @@ function compare(milliseconds: number, histogram: Histogram): Comparison | undef
   }
   return {
     percentage: Math.floor((100 * slower) / total),
-    multiplier: lowerBound === undefined ? 0 : Math.ceil(lowerBound / milliseconds) - 1,
+    multiplier: Math.ceil(histogram.median / milliseconds) - 1,
   };
 }
 

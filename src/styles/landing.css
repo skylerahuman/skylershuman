@@ -24,15 +24,15 @@ p {
   text-align: center;
 }
 
+#comparison:not([hidden]) {
+  display: block;
+  margin-block-start: 0.35em;
+}
+
 @media (max-width: 600px) {
   #measurement {
     padding-inline: 0.25rem;
     letter-spacing: -0.015em;
-  }
-
-  #comparison:not([hidden]) {
-    display: block;
-    margin-block-start: 0.35em;
   }
 }
 
