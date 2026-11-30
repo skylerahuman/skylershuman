@@ -3,7 +3,14 @@ import type { Page } from "@playwright/test";
 export const sample = {
   label: "Benchmark fixture · October 2026",
   url: "https://example.com/benchmark",
-  desktop: { median: 1600, counts: [2, 3, 5] },
+  desktop: {
+    median: 1600,
+    bins: [
+      [0, 2],
+      [200, 3],
+      [400, 5],
+    ],
+  },
 };
 const epoch = Date.UTC(2026, 0, 1);
 
